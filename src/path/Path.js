@@ -512,6 +512,7 @@ const Path = PathItem.extend(
       for (let i = 0, l = segments.length; i < l; i++)
         segments[i]._transformCoordinates(matrix, coords, true)
       this._scaleStroke(matrix)
+      this._accumulateStrokeMatrix(matrix)
       return true
     },
 
@@ -1995,19 +1996,23 @@ const Path = PathItem.extend(
       const numSegments = segments.length
       const closed = this._closed
       // Measure where the stroke is drawn with a round pen: for
-      // non-scaling strokes in the view's coordinates, through the
-      // inverted strokeMatrix that Item#_hitTest() passes, otherwise in
-      // the item's own. Curve times are the same in both (#2334):
+      // non-scaling strokes in the view's coordinates, and for strokes that
+      // scale through a matrix accumulated on the content, through the
+      // inverted strokeMatrix that Item#_hitTest() passes, otherwise in the
+      // item's own. Curve times are the same in both (#2334):
       const strokeSpace = strokeMatrix && strokeMatrix.inverted()
       const strokePoint = point.transform(strokeSpace)
-      // The tolerance padding in that space, see Item#_hitTest(): for
-      // non-scaling strokes, the tolerance of the project in the view's
-      // coordinates. The stroke padding is added on top of it below.
+      // The tolerance padding in that space, see Item#_hitTest(): the
+      // tolerance of the project is mapped through the view's matrix and the
+      // inverted stroke matrix. The stroke padding is added on top of it
+      // below.
       const tolerancePadding = strokeSpace
         ? new Size(
             Matrix._getCircleExtents(
               Math.max(options.tolerance, /*#=*/ Numerical.EPSILON),
-              this.getView()._matrix._shiftless()
+              strokeSpace.appended(
+                this.getView()._matrix._shiftless()
+              )
             )
           )
         : options._tolerancePadding

@@ -24,12 +24,34 @@ const PathItem = Item.extend(
     _class: 'PathItem',
     _selectBounds: false,
     _canScaleStroke: true,
+    _serializeFields: {
+      strokeMatrix: null
+    },
     // Enforce creation of beans, as bean getters have hidden parameters.
     // See  #isClockwise() below.
     beans: true,
 
     initialize: function PathItem() {
       // Do nothing.
+    },
+
+    /**
+     * The shiftless matrix that keeps track of the transformations applied to
+     * the content while {@link Item#strokeScaling} is true, so the stroke
+     * scales with the content even though the matrix is applied to the
+     * segments. It is `null` while no such transformation was applied.
+     *
+     * @bean
+     * @type Matrix
+     * @private
+     */
+    getStrokeMatrix: function () {
+      return this._strokeMatrix
+    },
+
+    setStrokeMatrix: function (matrix) {
+      // Only the shiftless part is kept, see #_accumulateStrokeMatrix().
+      this._strokeMatrix = matrix ? new Matrix(matrix)._shiftless() : null
     },
 
     // Scale the stroke with the matrix that is applied to the content, when
@@ -44,6 +66,23 @@ const PathItem = Item.extend(
           style.getStrokeWidth() *
           matrix._getMeanScale()
         )
+      }
+    },
+
+    // Keep track of the transformations applied to the content while the
+    // stroke is scaling, so the stroke geometry can be transformed with them
+    // even though the matrix is applied to the segments and reset, see
+    // Item#_getStrokeMatrix() and Item#draw(). The translation part is not
+    // part of the stroke scaling, hence only the shiftless matrix is kept.
+    _accumulateStrokeMatrix: function (matrix) {
+      if (this.getStrokeScaling()) {
+        const shiftless = matrix._shiftless()
+        const accumulated = this._strokeMatrix
+          ? shiftless.appended(this._strokeMatrix)
+          : shiftless
+        // Keep it null while no actual scaling is accumulated, so it isn't
+        // serialized needlessly, e.g. after a translation only:
+        this._strokeMatrix = accumulated.isIdentity() ? null : accumulated
       }
     },
 

@@ -57,6 +57,11 @@ const Item = Base.extend(
     _applyMatrix: true,
     _canApplyMatrix: true,
     _canScaleStroke: false,
+    // The shiftless matrix accumulated from the transformations that were
+    // applied to the content while #strokeScaling is true. It is used to scale
+    // the stroke geometry when drawing and calculating bounds, without changing
+    // the stored #strokeWidth, see #_getStrokeMatrix().
+    _strokeMatrix: null,
     _pivot: null,
     _visible: true,
     _blendMode: 'normal',
@@ -1290,7 +1295,8 @@ const Item = Base.extend(
        * is always shiftless, meaning its translation vector is reset to zero.
        */
       _getStrokeMatrix: function (matrix, options) {
-        const parent = this.getStrokeScaling()
+        const strokeScaling = this.getStrokeScaling()
+        const parent = strokeScaling
           ? null
           : options && options.internal
             ? this
@@ -1311,6 +1317,14 @@ const Item = Base.extend(
               break
             }
           }
+        }
+        // Transformations that were applied to the content (#applyMatrix) are
+        // no longer part of the item's matrix, but the stroke still needs to
+        // scale with them while #strokeScaling is true. The accumulated
+        // #_strokeMatrix keeps track of them.
+        const strokeMatrix = strokeScaling ? this._strokeMatrix : null
+        if (strokeMatrix) {
+          mx = mx ? strokeMatrix.appended(mx) : strokeMatrix
         }
         return mx && mx._shiftless()
       },
@@ -2054,6 +2068,11 @@ const Item = Base.extend(
       }
       // Use Matrix#initialize to easily copy over values.
       if (!excludeMatrix) this._matrix.set(source._matrix, true)
+      // Also carry over the matrix that keeps track of the stroke scaling of
+      // transformations applied to the content, see #_getStrokeMatrix():
+      this._strokeMatrix = source._strokeMatrix
+        ? source._strokeMatrix.clone()
+        : null
       // We can't just set _applyMatrix as many item types won't allow it,
       // e.g. creating a Shape in Path#toShape().
       // Using the setter instead takes care of it.
@@ -2569,10 +2588,14 @@ const Item = Base.extend(
                 point,
                 options,
                 viewMatrix,
-                // If the item has a non-scaling stroke, we need to
-                // apply the inverted viewMatrix to stroke dimensions.
+                // For non-scaling strokes, apply the inverted viewMatrix to
+                // the stroke dimensions so it keeps its screen width. For
+                // scaling strokes, apply the matrix accumulated from the
+                // transformations applied to the content (#applyMatrix), so
+                // the stroke is measured where it is drawn, see
+                // #_getStrokeMatrix().
                 this.getStrokeScaling()
-                  ? null
+                  ? this._strokeMatrix || null
                   : viewMatrix._shiftless().invert()
               )
             )
@@ -5302,13 +5325,23 @@ const Item = Base.extend(
         if (pixelRatio !== 1) ctx.scale(pixelRatio, pixelRatio)
       }
       ctx.save()
-      // Get the transformation matrix for non-scaling strokes.
+      // Get the transformation matrix for the stroke geometry. For
+      // non-scaling strokes (#strokeScaling is false) this is the view matrix,
+      // so the stroke keeps its screen width. For scaling strokes on items
+      // that apply transformations to their content (#applyMatrix), this is
+      // the #_strokeMatrix accumulated from the baked-in transformations, so
+      // the stroke scales with the content while the stored #strokeWidth is
+      // kept. Items that keep their matrix handle both through `matrix`, which
+      // is appended to the parent's stroke matrix.
+      const scalingStroke = this._canScaleStroke && this.getStrokeScaling(true)
       const strokeMatrix = parentStrokeMatrix
         ? parentStrokeMatrix.appended(matrix)
-        : // pass `true` for dontMerge
-          this._canScaleStroke &&
-          !this.getStrokeScaling(true) &&
-          viewMatrix
+        : !this._canScaleStroke
+          ? null
+          : !scalingStroke
+            ? // pass `true` for dontMerge
+              viewMatrix
+            : this._strokeMatrix || null
       // If we're drawing into a separate canvas and a clipItem is defined
       // for the current rendering loop, we need to draw the clip item
       // again.

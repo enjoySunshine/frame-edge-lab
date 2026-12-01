@@ -112,6 +112,7 @@ const CompoundPath = PathItem.extend(
 
     _transformContent: function _transformContent(matrix) {
       this._scaleStroke(matrix)
+      this._accumulateStrokeMatrix(matrix)
       return _transformContent.base.apply(this, arguments)
     },
 
